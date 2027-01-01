@@ -144,7 +144,6 @@ namespace PlanSum2Plan
                 MessageBox.Show(f.Message + "\n" + f.StackTrace, "Error");
             }
             ExternalPlanSetup newPlan = (ExternalPlanSetup)plansum.Course.CopyPlanSetup(tempPlan);
-            newPlan.Id = this.TextBox1.Text;
 
             // Calculate dose difference to check consistency
             VVector maxPointPlanSum = plansum.Dose.DoseMax3DLocation;
@@ -172,6 +171,8 @@ namespace PlanSum2Plan
             {
                 plansum.Course.RemovePlanSetup(tempPlan);
             }
+            // Set the name of the new plan
+            newPlan.Id = this.TextBox1.Text;
 
             MessageBox.Show("The selected PlanSum was converted into a verification plan.\n\n" +
                 "Max dose in PlanSum: " + doseMaxPlanSum + " " + doseMaxPlanSumUnit + "\n" +
