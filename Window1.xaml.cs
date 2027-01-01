@@ -25,6 +25,7 @@ namespace PlanSum2Plan
     {
         public ScriptContext scriptcontext;
 
+
         public Window1(ScriptContext scriptcontext)
         {
             InitializeComponent();
@@ -32,12 +33,29 @@ namespace PlanSum2Plan
             AddComboList();
         }
 
+        public class ComboboxItem
+        {
+            public string Text { get; set; }
+            public object Value { get; set; }
+
+            public override string ToString()
+            {
+                return Text;
+            }
+        }
+
         private void AddComboList()
         {
             List<string> plansums = new List<string>() { };
             foreach (var ps in this.scriptcontext.PlanSumsInScope)
             {
-                this.comboBox1.Items.Add(ps.Id);
+                ComboboxItem item = new ComboboxItem();
+                item.Text = ps.Course.Id + "\\" + ps.Id;
+                List<string> vals = new List<string>() { };
+                vals.Add(ps.Course.Id);
+                vals.Add(ps.Id);
+                item.Value = vals;
+                this.comboBox1.Items.Add(item);
             }
             this.comboBox1.SelectedIndex = 0;
         }
@@ -74,8 +92,8 @@ namespace PlanSum2Plan
         private List<string> CollectPlanNames()
         {
             List<string> plannames = new List<string>() { };
-            string plansumname = this.comboBox1.SelectedValue.ToString();
-            var plansum = this.scriptcontext.PlanSumsInScope.Single(ps => ps.Id == plansumname);
+            List<string> plansumname = (List<string>)((ComboboxItem)this.comboBox1.SelectedValue).Value;
+            var plansum = this.scriptcontext.PlanSumsInScope.Single(ps => ps.Id == plansumname.ElementAt(1) & ps.Course.Id == plansumname.ElementAt(0));
 
             foreach (var plan in plansum.Course.PlanSetups)
             {
@@ -86,16 +104,16 @@ namespace PlanSum2Plan
 
         private void CreatePlan()
         {
-            string plansumname = this.comboBox1.SelectedValue.ToString();
-            var plansum = this.scriptcontext.PlanSumsInScope.Single(ps => ps.Id == plansumname);
+            List<string> plansumname = (List<string>)((ComboboxItem)this.comboBox1.SelectedValue).Value;
+            var plansum = this.scriptcontext.PlanSumsInScope.Single(ps => (ps.Id == plansumname.ElementAt(1) & ps.Course.Id == plansumname.ElementAt(0)));
 
             ExternalPlanSetup planWithStrSet = (ExternalPlanSetup)plansum.PlanSetups.First(); // only for use with construction method
 
-            ExternalPlanSetup newPlan = (ExternalPlanSetup)null;
+            ExternalPlanSetup tempPlan = (ExternalPlanSetup)null;
             try
             {
-                newPlan = plansum.Course.AddExternalPlanSetupAsVerificationPlan(plansum.StructureSet, planWithStrSet);
-                newPlan.Id = this.TextBox1.Text;
+                tempPlan = plansum.Course.AddExternalPlanSetupAsVerificationPlan(plansum.StructureSet, planWithStrSet);
+
             }
             catch (Exception e)
             {
@@ -119,14 +137,47 @@ namespace PlanSum2Plan
 
             try
             {
-                TransferDose(newPlan, plansum);
+                TransferDose(tempPlan, plansum);
             }
             catch (Exception f)
             {
                 MessageBox.Show(f.Message + "\n" + f.StackTrace, "Error");
             }
+            ExternalPlanSetup newPlan = (ExternalPlanSetup)plansum.Course.CopyPlanSetup(tempPlan);
+            newPlan.Id = this.TextBox1.Text;
 
-            MessageBox.Show("The selected PlanSum was converted into a verification plan.", "Message");
+            // Calculate dose difference to check consistency
+            VVector maxPointPlanSum = plansum.Dose.DoseMax3DLocation;
+
+            VVector originPlanSum = plansum.Dose.Origin;
+            VVector originNewPlan = newPlan.Dose.Origin;
+
+            DoseValue doseValueMaxPlanSum = plansum.Dose.GetDoseToPoint(maxPointPlanSum);
+            DoseValue doseValueMaxNewPlan = newPlan.Dose.GetDoseToPoint(maxPointPlanSum);
+            double doseMaxPlanSum = doseValueMaxPlanSum.Dose;
+            double doseMaxNewPlan = doseValueMaxNewPlan.Dose;
+            DoseValue.DoseUnit doseMaxPlanSumUnit = doseValueMaxPlanSum.Unit;
+            DoseValue.DoseUnit doseMaxNewPlanUnit = doseValueMaxNewPlan.Unit;
+
+            double sizePlanSum = plansum.Dose.XSize * plansum.Dose.YSize * plansum.Dose.ZSize;
+            double sizeNewPlan = newPlan.Dose.XSize * newPlan.Dose.YSize * newPlan.Dose.ZSize;
+
+            if (doseMaxNewPlanUnit == DoseValue.DoseUnit.Percent)
+            {
+                doseMaxNewPlan = doseMaxNewPlan * newPlan.TotalDose.Dose / 100.0;
+            }
+
+            // try to delete temporary plan
+            if (plansum.Course.CanRemovePlanSetup(tempPlan))
+            {
+                plansum.Course.RemovePlanSetup(tempPlan);
+            }
+
+            MessageBox.Show("The selected PlanSum was converted into a verification plan.\n\n" +
+                "Max dose in PlanSum: " + doseMaxPlanSum + " " + doseMaxPlanSumUnit + "\n" +
+                "Dose at the same point in the new plan: " + doseMaxNewPlan + " " + doseMaxPlanSumUnit + "\n" +
+                "Dose origin error: " + (originNewPlan - originPlanSum).Length + " mm \n" +
+                "Difference in number of voxels: " + (sizeNewPlan - sizePlanSum).ToString() + ".", "Message");
             this.Close();
 
         }
